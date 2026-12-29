@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Sticky Notes</title>
+<meta name="claude:search" content="A sticky notes app for writing, editing and deleting short notes. Pick a paper color to add a note, type directly on it, and undo a delete. Notes are saved in the browser's local storage.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&display=swap">
+<style>
+:root{color-scheme:light;--board:#dfe5e2;--ink:#1d2b28;--paper-ink:#1d2b28;--bar:#1d2b28;--bar-ink:#fff;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;--board:#18211f;--ink:#e8efec;--bar:#e8efec;--bar-ink:#18211f}}
+:root[data-theme="dark"]{color-scheme:dark;--board:#18211f;--ink:#e8efec;--bar:#e8efec;--bar-ink:#18211f}
+*{box-sizing:border-box}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;min-height:100vh;background:var(--board);color:var(--ink);font:16px/1.5 "Atkinson Hyperlegible",system-ui,sans-serif}
+main{max-width:1000px;margin:auto;padding:24px 16px 96px}
+header{display:flex;flex-wrap:wrap;gap:16px;align-items:center;justify-content:space-between;margin-bottom:28px}
+h1{margin:0;font-size:2rem}
+.pads{display:flex;gap:10px;align-items:center}
+.pads button{width:44px;height:44px;border:0;border-radius:2px;font-size:1.5rem;color:var(--paper-ink);cursor:pointer;box-shadow:3px 3px 0 rgba(0,0,0,.25)}
+#grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:20px}
+.note{display:flex;flex-direction:column;min-height:220px;padding:14px;color:var(--paper-ink);border-radius:2px 2px 22px 2px;box-shadow:0 8px 14px -8px rgba(0,0,0,.5)}
+.note textarea{flex:1;width:100%;min-height:150px;border:0;background:transparent;color:inherit;font:inherit;font-size:1.05rem;resize:vertical}
+.note textarea::placeholder{color:#4b5a56}
+.note footer{display:flex;justify-content:space-between;align-items:center;font-size:.85rem}
+.note button{border:0;background:none;color:inherit;font:inherit;font-weight:700;text-decoration:underline;cursor:pointer;padding:6px}
+button:focus-visible,textarea:focus-visible{outline:2px solid currentColor;outline-offset:2px}
+.yellow{background:#ffe46b}.pink{background:#ffb9cc}.blue{background:#a9dcff}.green{background:#bdeb9a}
+#empty,#warn{text-align:center}
+#toast{position:fixed;left:50%;bottom:0;transform:translateX(-50%);margin-bottom:calc(16px + env(safe-area-inset-bottom,0px));display:flex;gap:16px;align-items:center;padding:10px 16px;border-radius:6px;background:var(--bar);color:var(--bar-ink);white-space:nowrap}
+#toast button{border:0;background:none;color:inherit;font:inherit;font-weight:700;text-decoration:underline;cursor:pointer}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Sticky Notes</h1>
+    <div class="pads">
+      <span>New note</span>
+      <button class="yellow" data-color="yellow" aria-label="New yellow note">+</button>
+      <button class="pink" data-color="pink" aria-label="New pink note">+</button>
+      <button class="blue" data-color="blue" aria-label="New blue note">+</button>
+      <button class="green" data-color="green" aria-label="New green note">+</button>
+    </div>
+  </header>
+  <p id="warn" role="alert" hidden>Your browser blocked saving, so changes will be lost when you close this page.</p>
+  <p id="empty">No notes yet. Pick a color above to add one.</p>
+  <div id="grid"></div>
+</main>
+<div id="toast" role="status" hidden>Note deleted <button id="undo">Undo</button></div>
+<script>
+const KEY = 'sticky-notes';
+const $ = id => document.getElementById(id);
+let notes = [];
+let deleted = null, timer;
+
+try {
+  const stored = JSON.parse(localStorage.getItem(KEY) || '[]');
+  if (Array.isArray(stored)) notes = stored.filter(n => n && typeof n.text === 'string');
+} catch (e) { $('warn').hidden = false; }
+
+function save() {
+  try { localStorage.setItem(KEY, JSON.stringify(notes)); }
+  catch (e) { $('warn').hidden = false; }
+}
+
+const formatDate = t => new Date(t).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
+
+function createCard(note) {
+  const card = document.createElement('article');
+  card.className = 'note ' + note.color;
+
+  const area = document.createElement('textarea');
+  area.value = note.text;
+  area.placeholder = 'Write something';
+  area.setAttribute('aria-label', 'Note text');
+
+  const foot = document.createElement('footer');
+  const date = document.createElement('span');
+  date.textContent = formatDate(note.updated);
+  const del = document.createElement('button');
+  del.textContent = 'Delete';
+
+  area.oninput = () => {
+    note.text = area.value;
+    note.updated = Date.now();
+    date.textContent = formatDate(note.updated);
+    save();
+  };
+  del.onclick = () => removeNote(note);
+
+  foot.append(date, del);
+  card.append(area, foot);
+  return card;
+}
+
+function render() {
+  $('grid').replaceChildren(...notes.map(createCard));
+  $('empty').hidden = notes.length > 0;
+}
+
+function addNote(color) {
+  notes.unshift({ text: '', color, updated: Date.now() });
+  save();
+  render();
+  $('grid').querySelector('textarea').focus();
+}
+
+function removeNote(note) {
+  const index = notes.indexOf(note);
+  notes.splice(index, 1);
+  deleted = { note, index };
+  save();
+  render();
+  $('toast').hidden = false;
+  clearTimeout(timer);
+  timer = setTimeout(() => $('toast').hidden = true, 6000);
+}
+
+$('undo').onclick = () => {
+  if (!deleted) return;
+  notes.splice(deleted.index, 0, deleted.note);
+  deleted = null;
+  $('toast').hidden = true;
+  save();
+  render();
+};
+
+document.querySelectorAll('[data-color]').forEach(b => b.onclick = () => addNote(b.dataset.color));
+render();
+</script>
+</body>
+</html>
